@@ -74,7 +74,17 @@ template <class _To>
 template <class _To, class _From>
 [[nodiscard]] _CCCL_API constexpr overflow_result<_To> __saturating_overflow_cast_generic(_From __x) noexcept
 {
-  if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::min()))
+  if constexpr (sizeof(_From) > sizeof(::cuda::std::int64_t)
+                && ::cuda::std::is_signed_v<_From> && !::cuda::std::is_signed_v<_To>)
+  {
+    // After the sign check, narrowing only needs to test the discarded bits.
+    if (__x >= 0)
+    {
+      return ::cuda::__saturating_overflow_cast_generic<_To>(static_cast<::cuda::std::make_unsigned_t<_From>>(__x));
+    }
+    return {_To{0}, true};
+  }
+  else if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::min()))
   {
     if (::cuda::std::cmp_less(__x, ::cuda::std::numeric_limits<_To>::min()))
     {
