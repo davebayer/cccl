@@ -159,6 +159,13 @@ TEST_FUNC constexpr bool test_type(int zero_value)
     test<U>(static_cast<IMAX>(umax), umax, false, zero_value);
     test<U>(static_cast<IMAX>(umax) + 1, umax, true, zero_value);
     test<U>(-static_cast<IMAX>(high_bit) + 1, uzero, true, zero_value);
+
+    test<S>(static_cast<IMAX>(smin), smin, false, zero_value);
+    test<S>(static_cast<IMAX>(smin) - 1, smin, true, zero_value);
+    test<S>(static_cast<IMAX>(smax), smax, false, zero_value);
+    test<S>(static_cast<IMAX>(smax) + 1, smax, true, zero_value);
+    test<S>(static_cast<IMAX>(high_bit) - 1, smax, true, zero_value);
+    test<S>(-static_cast<IMAX>(high_bit) + 1, smin, true, zero_value);
   }
 #endif // _CCCL_HAS_INT128()
 

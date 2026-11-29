@@ -106,6 +106,10 @@ _CCCL_REQUIRES(__cccl_is_integer_v<_To> _CCCL_AND __cccl_is_integer_v<_From>)
                    {
                      return ::cuda::std::__saturating_cast_value_device<_To>(__x);
                    }
+                   if constexpr (::cuda::__is_signed_128_narrowing_v<_To, _From>)
+                   {
+                     return ::cuda::__saturating_cast_from_signed_128<_To, false>(__x).value;
+                   }
                  }))
   }
 #endif // !_CCCL_TILE_COMPILATION()

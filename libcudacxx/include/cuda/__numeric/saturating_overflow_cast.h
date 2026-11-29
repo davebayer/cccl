@@ -37,6 +37,11 @@ _CCCL_BEGIN_NAMESPACE_CUDA
 
 #if _CCCL_CUDA_COMPILATION()
 template <class _To, class _From>
+inline constexpr bool __is_signed_128_narrowing_v =
+  ::cuda::std::is_signed_v<_From> && sizeof(_From) > sizeof(::cuda::std::int64_t)
+  && ::cuda::std::is_signed_v<_To> && sizeof(_To) < sizeof(_From);
+
+template <class _To, class _From>
 inline constexpr bool __has_saturating_cast_i2i_v =
   ::cuda::std::is_signed_v<_From> && sizeof(_From) == sizeof(::cuda::std::int32_t) && sizeof(_To) < sizeof(_From);
 
@@ -69,6 +74,7 @@ template <class _To>
     return __ret;
   }
 }
+
 #endif // _CCCL_CUDA_COMPILATION()
 
 template <class _To, class _From>
@@ -116,6 +122,37 @@ template <class _To, class _From>
   return {static_cast<_To>(__x), false};
 }
 
+#if _CCCL_CUDA_COMPILATION()
+template <class _To, bool _UseOverflow, class _From>
+[[nodiscard]] _CCCL_DEVICE_API constexpr overflow_result<_To> __saturating_cast_from_signed_128(_From __x) noexcept
+{
+  using _Unsigned = ::cuda::std::make_unsigned_t<_From>;
+  using _Limits   = ::cuda::std::numeric_limits<_To>;
+  // Blackwell's 64-bit comparisons favor direct bounds checks when the overflow flag is used.
+  NV_DISPATCH_TARGET(
+    NV_PROVIDES_SM_120,
+    (if constexpr (_UseOverflow) {
+      if constexpr (sizeof(_To) == sizeof(::cuda::std::int32_t))
+      {
+        // A signed word fits exactly when sign-extending it recovers the input.
+        const auto __word     = static_cast<_To>(__x);
+        const bool __overflow = static_cast<_From>(__word) != __x;
+        return {__overflow ? (__x < 0 ? _Limits::min() : _Limits::max()) : __word, __overflow};
+      }
+      return ::cuda::__saturating_overflow_cast_generic<_To>(__x);
+    }),
+    NV_PROVIDES_SM_100,
+    (return ::cuda::__saturating_overflow_cast_generic<_To>(__x);))
+  // Subtracting min() modulo 2^128 maps the destination interval to [0, 2^(digits + 1)).
+  const auto __offset = static_cast<_Unsigned>(__x) - static_cast<_Unsigned>(_Limits::min());
+  if ((__offset >> (_Limits::digits + 1)) != 0)
+  {
+    return {__x < 0 ? _Limits::min() : _Limits::max(), true};
+  }
+  return {static_cast<_To>(__x), false};
+}
+#endif // _CCCL_CUDA_COMPILATION()
+
 _CCCL_TEMPLATE(class _To, class _From)
 _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cccl_is_integer_v<_From>)
 [[nodiscard]] _CCCL_API constexpr overflow_result<_To> saturating_overflow_cast(_From __x) noexcept
@@ -130,6 +167,10 @@ _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cc
                      const auto __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
                      _CCCL_ASSUME(__value == __result.value);
                      return {__value, __result.overflow};
+                   }
+                   if constexpr (::cuda::__is_signed_128_narrowing_v<_To, _From>)
+                   {
+                     return ::cuda::__saturating_cast_from_signed_128<_To, true>(__x);
                    }
                  }))
   }
