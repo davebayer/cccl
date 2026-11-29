@@ -470,6 +470,40 @@ __device__ void coop_algorithm(
 
 Only lanes with a group enter the call. The algorithm receives a valid group reference.
 
+## Group dispatch
+
+Specialize a callback for a subgroup's rank or its number of units.
+
+```cpp
+coop::this_block block{config};   // A 128-thread block has four warps.
+using sizes = cuda::std::integer_sequence<int, 1, 2, 1>;
+coop::virtual_group g{cuda::warp, block, coop::group_as{sizes{}}};
+```
+
+Rank 0 / 1 warp · Rank 1 / 2 warps · Rank 2 / 1 warp
+
+**One specialization per rank**
+
+```cpp
+g.dispatch(coop::by_group_rank, [](auto v) {
+  constexpr auto rank =
+    v.static_rank(coop::parent_group);
+  // rank is 0, 1, or 2.
+});
+```
+
+**One specialization per distinct size**
+
+```cpp
+g.dispatch(coop::by_unit_count, [](auto v) {
+  constexpr auto warps =
+    cuda::warp.static_count(v);
+  // Ranks 0 and 2 share the 1-warp case.
+});
+```
+
+Each call invokes the callback once with a group view. When a rank or size is dynamic, the view still provides its run-time query.
+
 ## Synchronizer instance specialization
 
 **Work in progress**
