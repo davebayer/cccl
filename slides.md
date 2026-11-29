@@ -415,185 +415,60 @@ concept /*group-synchronizer*/ = requires (T& t,
 - `barrier_synchronizer` uses `cuda::barrier::arrive_and_wait()` for synchronization.
 
 ## Optional participation
-### What we had previously
-Exhaustivity is a property of the mapping.
+### Partitioning a full warp into groups of three
 
-Scenario 1
+All 32 lanes construct the subgroups together.
+
 ```cpp
-__device__ void coop_algorithm(const auto& group, ...)
-{
-  // We need to check if the thread is part of the current group.
-  assert(cuda::gpu_thread.is_part_of(group));
-
-  // ...
-}
-
-__global__ void what_we_had(auto config)
-{
-  // group_by is forced to be always exhaustive, 32 / 3 has remainder, thus assertion triggers.
-  cudax::coop::generic_group g{cuda::gpu_thread,
-                               cudax::coop::this_warp{config},
-                               cudax::coop::group_by{3},
-                               cudax::coop::lane_synchronizer{}};
-
-  coop_algorithm(g, ...); // never reached
-}
+cudax::coop::this_warp warp{config};
 ```
 
-## Optional participation
-### What we had previously
-Exhaustivity is a property of the mapping.
+- **Exhaustive (default).** Exhaustive grouping requires an exact division. With 32 lanes and a group size of 3, this call violates that precondition.
 
-Scenario 2
+  ```cpp
+  cudax::coop::generic_group g{
+    cuda::gpu_thread, warp,
+    cudax::coop::group_by{3},
+    cudax::coop::lane_synchronizer{}};
+  ```
+
+- **Non-exhaustive.** The factory returns a `cuda::std::optional` for each lane. Lanes left over after the last complete group receive an empty optional.
+
+  ```cpp
+  auto g = cudax::coop::make_group<
+    cudax::coop::generic_group>(
+      cudax::coop::non_exhaustive,
+      cuda::gpu_thread, warp, cudax::coop::group_by{3},
+      cudax::coop::lane_synchronizer{});
+  ```
+
+## Optional participation
+### Passing a participating group to a cooperative algorithm
+
+Lanes 0–29 form ten groups of three. Lanes 30 and 31 receive empty optionals.
+
 ```cpp
-__device__ void coop_algorithm(const auto& group, ...)
-{
-  // We need to check if the thread is part of the current group.
-  assert(cuda::gpu_thread.is_part_of(group));
-
-  // ...
-}
-
-__global__ void what_we_had(auto config)
-{
-  // group_by non-exhaustive, 32 / 3 has remainder, 2 threads get invalid g
-  cudax::coop::generic_group g{cuda::gpu_thread,
-                               cudax::coop::this_warp{config},
-                               cudax::coop::group_by{cudax::coop::non_exhaustive, 3},
-                               cudax::coop::lane_synchronizer{}};
-
-  coop_algorithm(g, ...); // triggers assertion
-}
-```
-
-## Optional participation
-### What we had previously
-Exhaustivity is a property of the mapping.
-
-Scenario 3
-```cpp
-__device__ void coop_algorithm(const auto& group, ...)
-{
-  // We need to check if the thread is part of the current group.
-  assert(cuda::gpu_thread.is_part_of(group));
-
-  // ...
-}
-
-__global__ void what_we_had(auto config)
-{
-  // group_by non-exhaustive, 32 / 3 has remainder, 2 threads get invalid g
-  cudax::coop::generic_group g{cuda::gpu_thread,
-                               cudax::coop::this_warp{config},
-                               cudax::coop::group_by{cudax::coop::non_exhaustive, 3},
-                               cudax::coop::lane_synchronizer{}};
-
-  // ok
-  if (cuda::gpu_thread.is_part_of(g))
-  {
-    coop_algorithm(g, ...);
-  }
-}
-```
-
-## Optional participation
-### What we had previously
-Exhaustivity is a property of the mapping.
-
-Conclusion:
-- You need to constantly check whether a group is valid
-- It's easy to make a mistake, because you are left with an invalid object
-
-## Optional participation
-### What we have now
-Exhaustivity is a construction parameter.
-.. but for that we need a factory function, that returns `cuda::std::optional`
-```cpp
-template <template <typename...> typename GroupTempl>
-[[nodiscard]] __device__
-auto make_group(auto&&... args) noexcept
-  -> /*GroupTempl-instantiated-with-args*/;                      // (1)
-
-template <template <typename...> typename GroupTempl>
-[[nodiscard]] __device__
-auto make_group(const non_exhaustive_t&, auto&&... args) noexcept
-  -> cuda::std::optional</*GroupTempl-instantiated-with-args*/>; // (2)
-```
-1. Equivalent to `GroupTempl{args...}`.
-2. Does non-exhaustive mapping and optionally returns the initialized group.
-
-As a consequence, a group object is never invalid.
-
-## Optional participation
-### What we have now
-Scenario 1 works the same as before.
-```cpp
-__device__ void coop_algorithm(const auto& group, ...)
-{
-  // We needn't to check for the group because it's always valid.
-}
-
-__global__ void what_we_have(auto config)
-{
-  // group_by is forced to be always exhaustive, 32 / 3 has remainder, thus assertion triggers.
-  cudax::coop::generic_group g{cuda::gpu_thread,
-                               cudax::coop::this_warp{config},
-                               cudax::coop::group_by{3},
-                               cudax::coop::lane_synchronizer{}};
-
-  coop_algorithm(g, ...); // never reached
-}
-```
-
-## Optional participation
-### What we have now
-Scenario 2
-```cpp
-__device__ void coop_algorithm(const auto& group, ...)
-{
-  // We needn't to check for the group because it's always valid.
-}
-
-__global__ void what_we_have(auto config)
-{
-  // group_by can be non-exhaustive, 32 / 3 has remainder, 2 threads get empty g
-  auto g = cudax::coop::make_group<cudax::coop::generic_group>(
+cudax::coop::this_warp warp{config};
+auto g = cudax::coop::make_group<
+  cudax::coop::generic_group>(
     cudax::coop::non_exhaustive,
-    cuda::gpu_thread,
-    cudax::coop::this_warp{config},
-    cudax::coop::group_by{3}, // non_exhaustive tag can be removed
+    cuda::gpu_thread, warp, cudax::coop::group_by{3},
     cudax::coop::lane_synchronizer{});
 
-  coop_algorithm(*g, ...); // triggers assertion inside optional::operator*
+if (g)
+{
+  coop_algorithm(*g, ...);
 }
 ```
 
-## Optional participation
-### What we have now
-Scenario 3
+**Inside the algorithm**
+
 ```cpp
-__device__ void coop_algorithm(const auto& group, ...)
-{
-  // We needn't to check for the group because it's always valid.
-}
-
-__global__ void what_we_have(auto config)
-{
-  // group_by can be non-exhaustive, 32 / 3 has remainder, 2 threads get empty g
-  auto g = cudax::coop::make_group<cudax::coop::generic_group>(
-    cudax::coop::non_exhaustive,
-    cuda::gpu_thread,
-    cudax::coop::this_warp{config},
-    cudax::coop::group_by{3}, // non_exhaustive tag can be removed
-    cudax::coop::lane_synchronizer{});
-
-  // ok
-  if (g)
-  {
-    coop_algorithm(*g, ...);
-  }
-}
+__device__ void coop_algorithm(
+  const auto& group, ...);
 ```
+
+Only lanes with a group enter the call. The algorithm receives a valid group reference.
 
 ## Interoperability with CTK's Cooperative Groups
 Every CTK's Cooperative Groups group has a CCCL equivalent.
