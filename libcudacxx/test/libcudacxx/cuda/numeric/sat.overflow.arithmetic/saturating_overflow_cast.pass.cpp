@@ -20,7 +20,7 @@
 #include "test_macros.h"
 
 using IMIN = signed char;
-using UMIN = signed char;
+using UMIN = unsigned char;
 
 #if _CCCL_HAS_INT128()
 using IMAX = __int128_t;
@@ -76,7 +76,10 @@ TEST_FUNC constexpr bool test_type(int zero_value)
     cuda::std::is_same_v<cuda::overflow_result<S>, decltype(cuda::saturating_overflow_cast<S>(small_umax))>);
   static_assert(noexcept(cuda::saturating_overflow_cast<S>(small_umax)));
   test<S>(small_uzero, szero, false, zero_value);
-  test<S>(small_umax, (sizeof(S) == sizeof(IMIN)) ? small_smax : static_cast<S>(small_umax), false, zero_value);
+  test<S>(small_umax,
+          (sizeof(S) == sizeof(IMIN)) ? small_smax : static_cast<S>(small_umax),
+          sizeof(S) == sizeof(IMIN),
+          zero_value);
 
   static_assert(cuda::std::is_same_v<cuda::overflow_result<S>, decltype(cuda::saturating_overflow_cast<S>(smax))>);
   static_assert(noexcept(cuda::saturating_overflow_cast<S>(smax)));
