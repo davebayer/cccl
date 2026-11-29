@@ -243,7 +243,7 @@ _CCCL_REQUIRES((sizeof(_To) == sizeof(::cuda::std::int32_t)))
 // NOLINTEND(bugprone-branch-clone)
 
 template <class _To, class _From>
-[[nodiscard]] _CCCL_CONST _CCCL_API constexpr overflow_result<_To> __saturating_overflow_cast_generic(_From __x) noexcept
+[[nodiscard]] _CCCL_API constexpr overflow_result<_To> __saturating_overflow_cast_generic(_From __x) noexcept
 {
   if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::min()))
   {
@@ -266,6 +266,7 @@ _CCCL_TEMPLATE(class _To, class _From)
 _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cccl_is_integer_v<_From>)
 [[nodiscard]] _CCCL_API constexpr overflow_result<_To> saturating_overflow_cast(_From __x) noexcept
 {
+  const auto __result = ::cuda::__saturating_overflow_cast_generic<_To>(__x);
 #if !_CCCL_TILE_COMPILATION()
   _CCCL_IF_NOT_CONSTEVAL_DEFAULT
   {
@@ -273,14 +274,21 @@ _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cc
                    if constexpr (::cuda::__has_saturating_cast_i2i<_To, _From>())
                    {
                      const auto __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
-                     _CCCL_ASSUME(__value == ::cuda::__saturating_overflow_cast_generic<_To>(__x).value);
-                     // A clipped endpoint lies between zero and the input, so it fits in the source type.
-                     return {__value, static_cast<_From>(__value) != __x};
+                     _CCCL_ASSUME(__value == __result.value);
+                     return {__value, __result.overflow};
+                   }
+                   else if constexpr (::cuda::std::is_unsigned_v<_From> && sizeof(_To) < sizeof(_From)
+                                      && sizeof(_From) <= sizeof(::cuda::std::uint64_t))
+                   {
+                     // Select in the source type so the value and the flag share one upper-bound comparison.
+                     constexpr auto __max  = static_cast<_From>(::cuda::std::numeric_limits<_To>::max());
+                     const bool __overflow = __x > __max;
+                     return {static_cast<_To>(__overflow ? __max : __x), __overflow};
                    }
                  }))
   }
 #endif // !_CCCL_TILE_COMPILATION()
-  return ::cuda::__saturating_overflow_cast_generic<_To>(__x);
+  return __result;
 }
 
 _CCCL_END_NAMESPACE_CUDA
