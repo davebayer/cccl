@@ -83,7 +83,7 @@ template <class _To, class _From>
   if constexpr (sizeof(_From) > sizeof(::cuda::std::int64_t)
                 && ::cuda::std::is_signed_v<_From> && !::cuda::std::is_signed_v<_To>)
   {
-    // After the sign check, narrowing only needs to test the discarded bits.
+    // Clip negative inputs before using the unsigned upper-bound check.
     if (__x >= 0)
     {
       return ::cuda::__saturating_overflow_cast_generic<_To>(static_cast<::cuda::std::make_unsigned_t<_From>>(__x));
@@ -100,13 +100,16 @@ template <class _To, class _From>
   if constexpr (!::cuda::std::is_signed_v<_From> && sizeof(_From) > sizeof(::cuda::std::uint64_t)
                 && sizeof(_To) < sizeof(_From))
   {
-    // Every bit above the destination's value bits must be zero.
-    if ((__x >> ::cuda::std::numeric_limits<_To>::digits) != 0)
-    {
-      return {::cuda::std::numeric_limits<_To>::max(), true};
-    }
+    // SM8x can test the discarded bits in fewer instructions at the same register count.
+    NV_DISPATCH_TARGET(NV_PROVIDES_SM_90, (), NV_PROVIDES_SM_80, ({
+                         if ((__x >> ::cuda::std::numeric_limits<_To>::digits) != 0)
+                         {
+                           return {::cuda::std::numeric_limits<_To>::max(), true};
+                         }
+                         return {static_cast<_To>(__x), false};
+                       }))
   }
-  else if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::max()))
+  if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::max()))
   {
     if (::cuda::std::cmp_greater(__x, ::cuda::std::numeric_limits<_To>::max()))
     {
