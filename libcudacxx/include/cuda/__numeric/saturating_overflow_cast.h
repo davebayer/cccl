@@ -39,23 +39,6 @@ _CCCL_BEGIN_NAMESPACE_CUDA
 // NOLINTBEGIN(bugprone-branch-clone)
 
 #if _CCCL_CUDA_COMPILATION()
-// Maxwell and Pascal have I2I.SAT for subword and 32-bit integer operands.
-// Volta SM70 has none. From SM72 on, I2I.SAT narrows a signed 32-bit source.
-template <class _To, class _From>
-[[nodiscard]] _CCCL_DEVICE_API constexpr bool __has_saturating_cast_i2i() noexcept
-{
-  NV_DISPATCH_TARGET(
-    NV_PROVIDES_SM_72,
-    (return ::cuda::std::is_signed_v<_From> && sizeof(_From) == sizeof(::cuda::std::int32_t)
-           && sizeof(_To) < sizeof(_From);),
-    NV_PROVIDES_SM_70,
-    (return false;),
-    NV_ANY_TARGET,
-    (return sizeof(_From) <= sizeof(::cuda::std::int32_t) && sizeof(_To) <= sizeof(::cuda::std::int32_t)
-           && (::cuda::std::numeric_limits<_From>::digits > ::cuda::std::numeric_limits<_To>::digits
-               || (::cuda::std::is_signed_v<_From> && ::cuda::std::is_unsigned_v<_To>) );))
-}
-
 _CCCL_TEMPLATE(class _To, class _From)
 _CCCL_REQUIRES((sizeof(_To) == sizeof(::cuda::std::int8_t)))
 [[nodiscard]] _CCCL_CONST _CCCL_DEVICE_API _To __saturating_cast_impl_device(_From __x) noexcept
@@ -238,6 +221,28 @@ _CCCL_REQUIRES((sizeof(_To) == sizeof(::cuda::std::int32_t)))
   }
 }
 
+template <class _To, class _From>
+[[nodiscard]] _CCCL_DEVICE_API bool __try_saturating_cast_i2i(_From __x, _To& __value) noexcept
+{
+  constexpr bool __can_clip = ::cuda::std::numeric_limits<_From>::digits > ::cuda::std::numeric_limits<_To>::digits
+                           || (::cuda::std::is_signed_v<_From> && ::cuda::std::is_unsigned_v<_To>);
+  if constexpr (__can_clip && sizeof(_From) <= sizeof(::cuda::std::int32_t)
+                && sizeof(_To) <= sizeof(::cuda::std::int32_t))
+  {
+    // Maxwell and Pascal support all these conversions. SM70 has no I2I.SAT.
+    // From SM72 on, the instruction narrows a signed 32-bit source.
+    NV_DISPATCH_TARGET(
+      NV_PROVIDES_SM_72,
+      (if constexpr (!::cuda::std::is_signed_v<_From> || sizeof(_From) != sizeof(::cuda::std::int32_t)
+                     || sizeof(_To) >= sizeof(_From)) { return false; }),
+      NV_PROVIDES_SM_70,
+      (return false;))
+    __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
+    return true;
+  }
+  return false;
+}
+
 #endif // _CCCL_CUDA_COMPILATION()
 
 // NOLINTEND(bugprone-branch-clone)
@@ -271,14 +276,14 @@ _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cc
   _CCCL_IF_NOT_CONSTEVAL_DEFAULT
   {
     NV_IF_TARGET(NV_IS_DEVICE, ({
-                   if constexpr (::cuda::__has_saturating_cast_i2i<_To, _From>())
+                   _To __value{};
+                   if (::cuda::__try_saturating_cast_i2i(__x, __value))
                    {
-                     const auto __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
                      _CCCL_ASSUME(__value == __result.value);
                      return {__value, __result.overflow};
                    }
-                   else if constexpr (::cuda::std::is_unsigned_v<_From> && sizeof(_To) < sizeof(_From)
-                                      && sizeof(_From) <= sizeof(::cuda::std::uint64_t))
+                   if constexpr (::cuda::std::is_unsigned_v<_From> && sizeof(_To) < sizeof(_From)
+                                 && sizeof(_From) <= sizeof(::cuda::std::uint64_t))
                    {
                      // Select in the source type so the value and the flag share one upper-bound comparison.
                      constexpr auto __max  = static_cast<_From>(::cuda::std::numeric_limits<_To>::max());
