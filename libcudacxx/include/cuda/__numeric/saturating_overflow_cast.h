@@ -35,6 +35,10 @@
 _CCCL_BEGIN_NAMESPACE_CUDA
 
 #if _CCCL_CUDA_COMPILATION()
+template <class _To, class _From>
+inline constexpr bool __has_saturating_cast_i2i_v =
+  ::cuda::std::is_signed_v<_From> && sizeof(_From) == sizeof(::cuda::std::int32_t) && sizeof(_To) < sizeof(_From);
+
 template <class _To>
 [[nodiscard]] _CCCL_CONST _CCCL_DEVICE_API _To __saturating_cast_impl_device(::cuda::std::int32_t __x) noexcept
 {
@@ -95,8 +99,7 @@ _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cc
   _CCCL_IF_NOT_CONSTEVAL_DEFAULT
   {
     NV_IF_TARGET(NV_PROVIDES_SM_75, ({
-                   if constexpr (::cuda::std::is_signed_v<_From> && sizeof(_From) == sizeof(::cuda::std::int32_t)
-                                 && sizeof(_To) < sizeof(_From))
+                   if constexpr (::cuda::__has_saturating_cast_i2i_v<_To, _From>)
                    {
                      const auto __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
                      _CCCL_ASSUME(__value == __result.value);
