@@ -25,6 +25,7 @@
 #include <cuda/std/__limits/numeric_limits.h>
 #include <cuda/std/__type_traits/is_integer.h>
 #include <cuda/std/__type_traits/is_signed.h>
+#include <cuda/std/__type_traits/make_unsigned.h>
 #include <cuda/std/__utility/cmp.h>
 #include <cuda/std/cstdint>
 
@@ -86,6 +87,12 @@ template <class _To, class _From>
     {
       return {::cuda::std::numeric_limits<_To>::max(), true};
     }
+  }
+  if constexpr (sizeof(_To) > sizeof(::cuda::std::int64_t) && sizeof(_From) < sizeof(_To)
+                && !::cuda::std::is_signed_v<_To> && ::cuda::std::is_signed_v<_From>)
+  {
+    // Negative inputs were clipped above, so zero-extend the source into the wide result.
+    return {static_cast<::cuda::std::make_unsigned_t<_From>>(__x), false};
   }
   return {static_cast<_To>(__x), false};
 }
