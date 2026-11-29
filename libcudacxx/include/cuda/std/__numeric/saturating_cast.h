@@ -46,6 +46,17 @@ template <class _To, class _From>
 
   constexpr bool __clip_low  = !::cuda::std::in_range<_To>(numeric_limits<_From>::min());
   constexpr bool __clip_high = !::cuda::std::in_range<_To>(numeric_limits<_From>::max());
+  if constexpr (__clip_low && !__clip_high && sizeof(_From) <= sizeof(int32_t))
+  {
+    const auto __word = static_cast<int32_t>(__x);
+    if constexpr (sizeof(_From) == sizeof(int8_t) && sizeof(_To) > sizeof(_From))
+    {
+      // Subtracting the negative part keeps the byte clamp in a full-width register.
+      return static_cast<uint32_t>(__word - ::cuda::std::min(__word, int32_t{0}));
+    }
+    // Zero-extend the clamped word when widening to an unsigned destination.
+    return static_cast<uint32_t>(::cuda::std::max(__word, int32_t{0}));
+  }
   if constexpr (__clip_low)
   {
     __x = ::cuda::std::max(__x, static_cast<_From>(numeric_limits<_To>::min()));
