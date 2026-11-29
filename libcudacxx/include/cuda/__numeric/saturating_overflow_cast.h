@@ -25,7 +25,6 @@
 #include <cuda/std/__limits/numeric_limits.h>
 #include <cuda/std/__type_traits/is_integer.h>
 #include <cuda/std/__type_traits/is_signed.h>
-#include <cuda/std/__type_traits/is_unsigned.h>
 #include <cuda/std/__utility/cmp.h>
 #include <cuda/std/cstdint>
 
@@ -35,217 +34,37 @@
 
 _CCCL_BEGIN_NAMESPACE_CUDA
 
-// clang-tidy thinks that branches in __saturating_cast_impl_device are all the same.
-// NOLINTBEGIN(bugprone-branch-clone)
-
 #if _CCCL_CUDA_COMPILATION()
-_CCCL_TEMPLATE(class _To, class _From)
-_CCCL_REQUIRES((sizeof(_To) == sizeof(::cuda::std::int8_t)))
-[[nodiscard]] _CCCL_CONST _CCCL_DEVICE_API _To __saturating_cast_impl_device(_From __x) noexcept
+template <class _To>
+[[nodiscard]] _CCCL_CONST _CCCL_DEVICE_API _To __saturating_cast_impl_device(::cuda::std::int32_t __x) noexcept
 {
-  [[maybe_unused]] int __ret;
-
-  if constexpr (sizeof(_From) == sizeof(::cuda::std::int8_t))
+  if constexpr (sizeof(_To) == sizeof(::cuda::std::int8_t))
   {
-    if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_unsigned_v<_From>)
-    {
-      asm("cvt.sat.s8.u8 %0, %1;" : "=r"(__ret) : "r"(int{__x}));
-      return static_cast<_To>(__ret);
-    }
-    else if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u8.s8 %0, %1;" : "=r"(__ret) : "r"(int{__x}));
-      return static_cast<_To>(__ret);
-    }
-    else
-    {
-      return __x;
-    }
-  }
-  else if constexpr (sizeof(_From) == sizeof(::cuda::std::int16_t))
-  {
-    if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.s8.s16 %0, %1;" : "=r"(__ret) : "h"(__x));
-      return static_cast<_To>(__ret);
-    }
-    else if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_unsigned_v<_From>)
-    {
-      asm("cvt.sat.s8.u16 %0, %1;" : "=r"(__ret) : "h"(__x));
-      return static_cast<_To>(__ret);
-    }
-    else if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u8.s16 %0, %1;" : "=r"(__ret) : "h"(__x));
-      return static_cast<_To>(__ret);
-    }
-    else
-    {
-      asm("cvt.sat.u8.u16 %0, %1;" : "=r"(__ret) : "h"(__x));
-      return static_cast<_To>(__ret);
-    }
-  }
-  else // sizeof(_From) == sizeof(::cuda::std::int32_t)
-  {
-    if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_signed_v<_From>)
+    int __ret;
+    if constexpr (::cuda::std::is_signed_v<_To>)
     {
       asm("cvt.sat.s8.s32 %0, %1;" : "=r"(__ret) : "r"(__x));
-      return static_cast<_To>(__ret);
     }
-    else if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_unsigned_v<_From>)
-    {
-      asm("cvt.sat.s8.u32 %0, %1;" : "=r"(__ret) : "r"(__x));
-      return static_cast<_To>(__ret);
-    }
-    else if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
+    else
     {
       asm("cvt.sat.u8.s32 %0, %1;" : "=r"(__ret) : "r"(__x));
-      return static_cast<_To>(__ret);
     }
-    else
-    {
-      asm("cvt.sat.u8.u32 %0, %1;" : "=r"(__ret) : "r"(__x));
-      return static_cast<_To>(__ret);
-    }
+    return static_cast<_To>(__ret);
+  }
+  else if constexpr (::cuda::std::is_signed_v<_To>)
+  {
+    // Reuse the input register to work around incorrect negative results on Blackwell (nvbug 6423103).
+    asm("cvt.sat.s16.s32 %0, %0;" : "+r"(__x));
+    return static_cast<_To>(__x);
+  }
+  else
+  {
+    _To __ret;
+    asm("cvt.sat.u16.s32 %0, %1;" : "=h"(__ret) : "r"(__x));
+    return __ret;
   }
 }
-
-_CCCL_TEMPLATE(class _To, class _From)
-_CCCL_REQUIRES((sizeof(_To) == sizeof(::cuda::std::int16_t)))
-[[nodiscard]] _CCCL_CONST _CCCL_DEVICE_API _To __saturating_cast_impl_device(_From __x) noexcept
-{
-  [[maybe_unused]] _To __ret;
-
-  if constexpr (sizeof(_From) == sizeof(::cuda::std::int8_t))
-  {
-    if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u16.s8 %0, %1;" : "=h"(__ret) : "r"(int{__x}));
-      return __ret;
-    }
-    else
-    {
-      return static_cast<_To>(__x);
-    }
-  }
-  else if constexpr (sizeof(_From) == sizeof(::cuda::std::int16_t))
-  {
-    if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_unsigned_v<_From>)
-    {
-      asm("cvt.sat.s16.u16 %0, %1;" : "=h"(__ret) : "h"(__x));
-      return __ret;
-    }
-    else if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u16.s16 %0, %1;" : "=h"(__ret) : "h"(__x));
-      return __ret;
-    }
-    else
-    {
-      return __x;
-    }
-  }
-  else // sizeof(_From) == sizeof(::cuda::std::int32_t)
-  {
-    if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      // There is a bug on Blackwell this PTX instruction giving invalid result for negative inputs (nvbug 6423103).
-      // Converting to the same 32-bit register and then casting to short is a workaround for this bug.
-      asm("cvt.sat.s16.s32 %0, %0;" : "+r"(__x));
-      return static_cast<_To>(__x);
-    }
-    else if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_unsigned_v<_From>)
-    {
-      asm("cvt.sat.s16.u32 %0, %1;" : "=h"(__ret) : "r"(__x));
-      return __ret;
-    }
-    else if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u16.s32 %0, %1;" : "=h"(__ret) : "r"(__x));
-      return __ret;
-    }
-    else
-    {
-      asm("cvt.sat.u16.u32 %0, %1;" : "=h"(__ret) : "r"(__x));
-      return __ret;
-    }
-  }
-}
-
-_CCCL_TEMPLATE(class _To, class _From)
-_CCCL_REQUIRES((sizeof(_To) == sizeof(::cuda::std::int32_t)))
-[[nodiscard]] _CCCL_CONST _CCCL_DEVICE_API _To __saturating_cast_impl_device(_From __x) noexcept
-{
-  [[maybe_unused]] _To __ret;
-
-  if constexpr (sizeof(_From) == sizeof(::cuda::std::int8_t))
-  {
-    if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u32.s8 %0, %1;" : "=r"(__ret) : "r"(int{__x}));
-      return __ret;
-    }
-    else
-    {
-      return static_cast<_To>(__x);
-    }
-  }
-  else if constexpr (sizeof(_From) == sizeof(::cuda::std::int16_t))
-  {
-    if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u32.s16 %0, %1;" : "=r"(__ret) : "h"(__x));
-      return __ret;
-    }
-    else
-    {
-      return static_cast<_To>(__x);
-    }
-  }
-  else // sizeof(_From) == sizeof(::cuda::std::int32_t)
-  {
-    if constexpr (::cuda::std::is_signed_v<_To> && ::cuda::std::is_unsigned_v<_From>)
-    {
-      asm("cvt.sat.s32.u32 %0, %1;" : "=r"(__ret) : "r"(__x));
-      return __ret;
-    }
-    else if constexpr (::cuda::std::is_unsigned_v<_To> && ::cuda::std::is_signed_v<_From>)
-    {
-      asm("cvt.sat.u32.s32 %0, %1;" : "=r"(__ret) : "r"(__x));
-      return __ret;
-    }
-    else
-    {
-      return __x;
-    }
-  }
-}
-
-template <class _To, class _From>
-[[nodiscard]] _CCCL_DEVICE_API bool __try_saturating_cast_i2i(_From __x, _To& __value) noexcept
-{
-  constexpr bool __can_clip = ::cuda::std::numeric_limits<_From>::digits > ::cuda::std::numeric_limits<_To>::digits
-                           || (::cuda::std::is_signed_v<_From> && ::cuda::std::is_unsigned_v<_To>);
-  if constexpr (__can_clip && sizeof(_From) <= sizeof(::cuda::std::int32_t)
-                && sizeof(_To) <= sizeof(::cuda::std::int32_t))
-  {
-    // Maxwell and Pascal support all these conversions. SM70 has no I2I.SAT.
-    // From SM72 on, the instruction narrows a signed 32-bit source.
-    NV_DISPATCH_TARGET(
-      NV_PROVIDES_SM_72,
-      (if constexpr (!::cuda::std::is_signed_v<_From> || sizeof(_From) != sizeof(::cuda::std::int32_t)
-                     || sizeof(_To) >= sizeof(_From)) { return false; }),
-      NV_PROVIDES_SM_70,
-      (return false;))
-    __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
-    return true;
-  }
-  return false;
-}
-
 #endif // _CCCL_CUDA_COMPILATION()
-
-// NOLINTEND(bugprone-branch-clone)
 
 template <class _To, class _From>
 [[nodiscard]] _CCCL_API constexpr overflow_result<_To> __saturating_overflow_cast_generic(_From __x) noexcept
@@ -275,20 +94,13 @@ _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_To> _CCCL_AND ::cuda::std::__cc
 #if !_CCCL_TILE_COMPILATION()
   _CCCL_IF_NOT_CONSTEVAL_DEFAULT
   {
-    NV_IF_TARGET(NV_IS_DEVICE, ({
-                   _To __value{};
-                   if (::cuda::__try_saturating_cast_i2i(__x, __value))
+    NV_IF_TARGET(NV_PROVIDES_SM_75, ({
+                   if constexpr (::cuda::std::is_signed_v<_From> && sizeof(_From) == sizeof(::cuda::std::int32_t)
+                                 && sizeof(_To) < sizeof(_From))
                    {
+                     const auto __value = ::cuda::__saturating_cast_impl_device<_To>(__x);
                      _CCCL_ASSUME(__value == __result.value);
                      return {__value, __result.overflow};
-                   }
-                   if constexpr (::cuda::std::is_unsigned_v<_From> && sizeof(_To) < sizeof(_From)
-                                 && sizeof(_From) <= sizeof(::cuda::std::uint64_t))
-                   {
-                     // Select in the source type so the value and the flag share one upper-bound comparison.
-                     constexpr auto __max  = static_cast<_From>(::cuda::std::numeric_limits<_To>::max());
-                     const bool __overflow = __x > __max;
-                     return {static_cast<_To>(__overflow ? __max : __x), __overflow};
                    }
                  }))
   }
