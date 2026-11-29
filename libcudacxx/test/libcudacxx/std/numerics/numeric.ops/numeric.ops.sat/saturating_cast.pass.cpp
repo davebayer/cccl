@@ -19,6 +19,7 @@
 #include <cuda/std/limits>
 #include <cuda/std/numeric>
 #include <cuda/std/type_traits>
+#include <cuda/std/utility>
 
 #include "test_macros.h"
 
@@ -50,6 +51,19 @@ TEST_FUNC constexpr bool test_type(int zero_value)
   test<To>(From{1}, To{1}, zero_value);
   test<To>(From{126}, To{126}, zero_value);
   test<To>(from_max, (cuda::std::in_range<To>(from_max)) ? static_cast<To>(from_max) : to_max, zero_value);
+
+  if constexpr (cuda::std::cmp_less(from_min, to_min))
+  {
+    constexpr auto lower = static_cast<From>(to_min);
+    test<To>(lower, to_min, zero_value);
+    test<To>(static_cast<From>(lower - 1), to_min, zero_value);
+  }
+  if constexpr (cuda::std::cmp_greater(from_max, to_max))
+  {
+    constexpr auto upper = static_cast<From>(to_max);
+    test<To>(upper, to_max, zero_value);
+    test<To>(static_cast<From>(upper + 1), to_max, zero_value);
+  }
 
   return true;
 }

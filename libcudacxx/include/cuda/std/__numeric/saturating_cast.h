@@ -21,11 +21,14 @@
 #endif // no system header
 
 #include <cuda/__numeric/saturating_overflow_cast.h>
+#include <cuda/std/__algorithm/clamp.h>
 #include <cuda/std/__algorithm/max.h>
 #include <cuda/std/__algorithm/min.h>
 #include <cuda/std/__concepts/concept_macros.h>
 #include <cuda/std/__limits/numeric_limits.h>
+#include <cuda/std/__type_traits/conditional.h>
 #include <cuda/std/__type_traits/is_integer.h>
+#include <cuda/std/__type_traits/is_signed.h>
 #include <cuda/std/__utility/cmp.h>
 #include <cuda/std/cstdint>
 
@@ -36,6 +39,23 @@
 _CCCL_BEGIN_NAMESPACE_CUDA_STD
 
 #if _CCCL_CUDA_COMPILATION()
+template <class _To, class _From>
+[[nodiscard]] _CCCL_DEVICE_API _To __saturating_cast_from_64(_From __x) noexcept
+{
+  using _Word       = conditional_t<is_signed_v<_From> && is_signed_v<_To>, int32_t, uint32_t>;
+  const auto __low  = static_cast<_Word>(__x);
+  const auto __high = static_cast<uint32_t>(__x >> 32);
+  // The low word represents the input exactly when its extension reproduces the high word.
+  const auto __extension = is_signed_v<_Word> ? static_cast<uint32_t>(__low >> 31) : uint32_t{0};
+  if (__high != __extension)
+  {
+    const bool __negative = is_signed_v<_From> && (__high >> 31) != 0;
+    return __negative ? numeric_limits<_To>::min() : numeric_limits<_To>::max();
+  }
+  constexpr auto __lower = is_signed_v<_Word> ? static_cast<_Word>(numeric_limits<_To>::min()) : _Word{0};
+  return static_cast<_To>(::cuda::std::clamp(__low, __lower, static_cast<_Word>(numeric_limits<_To>::max())));
+}
+
 template <class _To, class _From>
 [[nodiscard]] _CCCL_DEVICE_API _To __saturating_cast_value_device(_From __x) noexcept
 {
@@ -56,6 +76,11 @@ template <class _To, class _From>
     }
     // Zero-extend the clamped word when widening to an unsigned destination.
     return static_cast<uint32_t>(::cuda::std::max(__word, int32_t{0}));
+  }
+  if constexpr (sizeof(_From) == sizeof(int64_t) && sizeof(_To) <= sizeof(int32_t))
+  {
+    // SM100 and newer can clamp the full 64-bit input directly.
+    NV_IF_ELSE_TARGET(NV_PROVIDES_SM_100, (), (return ::cuda::std::__saturating_cast_from_64<_To>(__x);))
   }
   if constexpr (__clip_low)
   {
