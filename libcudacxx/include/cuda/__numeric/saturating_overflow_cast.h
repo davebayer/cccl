@@ -81,7 +81,16 @@ template <class _To, class _From>
       return {::cuda::std::numeric_limits<_To>::min(), true};
     }
   }
-  if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::max()))
+  if constexpr (!::cuda::std::is_signed_v<_From> && sizeof(_From) > sizeof(::cuda::std::uint64_t)
+                && sizeof(_To) < sizeof(_From))
+  {
+    // Every bit above the destination's value bits must be zero.
+    if ((__x >> ::cuda::std::numeric_limits<_To>::digits) != 0)
+    {
+      return {::cuda::std::numeric_limits<_To>::max(), true};
+    }
+  }
+  else if constexpr (!::cuda::std::in_range<_To>(::cuda::std::numeric_limits<_From>::max()))
   {
     if (::cuda::std::cmp_greater(__x, ::cuda::std::numeric_limits<_To>::max()))
     {

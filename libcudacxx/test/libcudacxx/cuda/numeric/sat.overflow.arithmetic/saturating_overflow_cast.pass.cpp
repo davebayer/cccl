@@ -143,6 +143,21 @@ TEST_FUNC constexpr bool test_type(int zero_value)
   test<U>(big_uzero, uzero, false, zero_value);
   test<U>(big_umax, umax, sizeof(U) < sizeof(UMAX), zero_value); // saturated
 
+#if _CCCL_HAS_INT128()
+  if constexpr (sizeof(U) < sizeof(UMAX))
+  {
+    test<S>(static_cast<UMAX>(smax), smax, false, zero_value);
+    test<S>(static_cast<UMAX>(smax) + 1, smax, true, zero_value);
+    test<U>(static_cast<UMAX>(umax), umax, false, zero_value);
+    test<U>(static_cast<UMAX>(umax) + 1, umax, true, zero_value);
+
+    // The low bits fit even though a higher word overflows the destination.
+    constexpr auto high_bit = UMAX{1} << 96;
+    test<S>(high_bit | 1, smax, true, zero_value);
+    test<U>(high_bit | 1, umax, true, zero_value);
+  }
+#endif // _CCCL_HAS_INT128()
+
   return true;
 }
 
