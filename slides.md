@@ -470,14 +470,50 @@ __device__ void coop_algorithm(
 
 Only lanes with a group enter the call. The algorithm receives a valid group reference.
 
-## Interoperability with CTK's Cooperative Groups
-Every CTK's Cooperative Groups group has a CCCL equivalent.
-[//]: <> (Add a table that maps CTK CG's groups to CCCL groups)
+## Synchronizer instance specialization
 
-We can just extend the `make_group` factory function:
+**Work in progress**
+
+For an owning group, dispatch calls instance.specialize(mapping) with the refined mapping. The callback view uses the returned instance with the same barrier and participants.
+
 ```cpp
-[[nodiscard]] __device__ group auto
-make_group(const auto& cg_group, const auto& hierarchy_like) noexcept;
+template <class MappingResult>
+__device__ auto specialize(const MappingResult& mapping) const;
 ```
+
+### Interwarp example in a 256-thread block
+
+```cpp
+using warps = cuda::std::integer_sequence<int, 2, 4, 2>;
+using ids   = cuda::std::integer_sequence<int, 8, 14, 10>;
+coop::generic_group g{cuda::warp, coop::this_block{config}, coop::group_as{warps{}}, coop::interwarp_synchronizer{ids{}}};
+```
+
+**Constant barrier ID and thread count**
+
+```cpp
+g.dispatch(coop::by_group_rank, [](auto gv) {
+  gv.sync();
+  // Equivalent to:
+  //   rank 0: __barrier_sync_count(8, 64);
+  //   rank 1: __barrier_sync_count(14, 128);
+  //   rank 2: __barrier_sync_count(10, 64);
+});
+```
+
+Each rank selects its ID and warp count at compile time.
+
+**Runtime barrier ID, constant thread count**
+
+```cpp
+g.dispatch(coop::by_unit_count, [](auto gv) {
+  gv.sync();
+  // Equivalent to:
+  //   2 warps: __barrier_sync_count(id, 64);
+  //   4 warps: __barrier_sync_count(id, 128);
+});
+```
+
+In the shared 64-thread case, `id` is 8 for rank 0 and 10 for rank 2.
 
 # Thank you for your attention
