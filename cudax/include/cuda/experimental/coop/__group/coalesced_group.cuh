@@ -21,23 +21,18 @@
 #  pragma system_header
 #endif // no system header
 
-#include <cuda/__hierarchy/queries/count.h>
-#include <cuda/__hierarchy/queries/rank.h>
 #include <cuda/__warp/lane_mask.h>
 #include <cuda/hierarchy>
 #include <cuda/std/__bit/popcount.h>
 #include <cuda/std/__concepts/concept_macros.h>
 #include <cuda/std/__cstddef/types.h>
 #include <cuda/std/__fwd/span.h>
-#include <cuda/std/__type_traits/is_integer.h>
 #include <cuda/std/__type_traits/is_same.h>
-#include <cuda/std/__utility/forward.h>
 #include <cuda/std/cstdint>
 
-#include <cuda/experimental/coop/__group/dispatch.cuh>
 #include <cuda/experimental/coop/__group/fwd.cuh>
-#include <cuda/experimental/coop/__group/group_view.cuh>
-#include <cuda/experimental/coop/__group/mapping/mapping_result.cuh>
+#include <cuda/experimental/coop/__group/group_base.cuh>
+#include <cuda/experimental/coop/__group/group_view.cuh> // IWYU pragma: keep
 #include <cuda/experimental/coop/__group/synchronizer/lane_synchronizer.cuh>
 #include <cuda/experimental/coop/__group/traits.cuh>
 
@@ -130,33 +125,27 @@ public:
 
 template <class _Hierarchy>
 class coalesced_group
+    : public __group_base<coalesced_group<_Hierarchy>,
+                          _Hierarchy,
+                          __coalesced_mapping_result,
+                          lane_synchronizer::__synchronizer_instance,
+                          __hierarchy_group_queries<warp_level, _Hierarchy>>
 {
-  using _MappingResult _CCCL_NODEBUG        = __coalesced_mapping_result;
-  using _SynchronizerInstance _CCCL_NODEBUG = lane_synchronizer::__synchronizer_instance;
+  using __base_type _CCCL_NODEBUG = typename coalesced_group::__group_base;
 
-  _Hierarchy __hier_;
-  _MappingResult __mapping_result_{};
-  _SynchronizerInstance __synchronizer_instance_{__mapping_result_.lane_mask()};
+  _CCCL_DEVICE_API coalesced_group(const _Hierarchy& __hier, const __coalesced_mapping_result& __mapping_result)
+      : __base_type{__hier, __mapping_result, {__mapping_result.lane_mask()}}
+  {}
 
 public:
-  using unit_level                                 = thread_level;
-  using boundary_level                             = warp_level;
-  using hierarchy_type                             = _Hierarchy;
-  using __mapping_result_type _CCCL_NODEBUG        = _MappingResult;
-  using __synchronizer_instance_type _CCCL_NODEBUG = _SynchronizerInstance;
-  using arrival_token                              = _SynchronizerInstance::arrival_token;
-
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr bool provides_arrive_wait()
-  {
-    constexpr auto __provides = _SynchronizerInstance::provides_arrive_wait();
-    static_assert(!__provides, "coalesced_group doesn't expect the synchronizer instance to provide arrive/wait apis");
-    return __provides;
-  }
+  using unit_level     = thread_level;
+  using boundary_level = warp_level;
+  using arrival_token  = lane_synchronizer::__synchronizer_instance::arrival_token;
 
   _CCCL_TEMPLATE(class _HierarchyLike)
   _CCCL_REQUIRES(::cuda::std::is_same_v<_Hierarchy, __hierarchy_type_of<_HierarchyLike>>)
   _CCCL_DEVICE_API explicit coalesced_group(const _HierarchyLike& __hier_like)
-      : __hier_{::cuda::__unpack_hierarchy_if_needed(__hier_like)}
+      : coalesced_group{::cuda::__unpack_hierarchy_if_needed(__hier_like), __coalesced_mapping_result{}}
   {}
 
   // Groups can't be copied, moved nor assigned.
@@ -164,126 +153,6 @@ public:
   coalesced_group(coalesced_group&&)                 = delete;
   coalesced_group& operator=(const coalesced_group&) = delete;
   coalesced_group& operator=(coalesced_group&&)      = delete;
-
-  template <class _Fn>
-  _CCCL_DEVICE_API decltype(auto) dispatch(const by_group_rank_t& __tag, _Fn&& __fn) const
-  {
-    return ::cuda::experimental::coop::__dispatch(*this, __tag, ::cuda::std::forward<_Fn>(__fn));
-  }
-
-  template <class _Fn>
-  _CCCL_DEVICE_API decltype(auto) dispatch(const by_unit_count_t& __tag, _Fn&& __fn) const
-  {
-    return ::cuda::experimental::coop::__dispatch(*this, __tag, ::cuda::std::forward<_Fn>(__fn));
-  }
-
-  [[nodiscard]] _CCCL_DEVICE_API const hierarchy_type& hierarchy() const _CCCL_LIFETIMEBOUND
-  {
-    return __hier_;
-  }
-
-  [[nodiscard]] _CCCL_DEVICE_API const _MappingResult& __mapping_result() const _CCCL_LIFETIMEBOUND
-  {
-    return __mapping_result_;
-  }
-
-  [[nodiscard]] _CCCL_DEVICE_API const _SynchronizerInstance& __synchronizer_instance() const _CCCL_LIFETIMEBOUND
-  {
-    return __synchronizer_instance_;
-  }
-
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr bool is_always_contiguous()
-  {
-    return _MappingResult::is_always_contiguous();
-  }
-
-  _CCCL_DEVICE_API void sync() const
-  {
-    __synchronizer_instance_.do_sync(__hier_);
-  }
-
-  _CCCL_DEVICE_API void sync(const aligned_t&) const
-  {
-    __synchronizer_instance_.do_sync_aligned(__hier_);
-  }
-
-  _CCCL_TEMPLATE(class _InLevel)
-  _CCCL_REQUIRES(__is_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr ::cuda::std::size_t static_count(const _InLevel&)
-  {
-    if constexpr (::cuda::std::is_same_v<_InLevel, boundary_level>)
-    {
-      return 1;
-    }
-    else
-    {
-      return ::cuda::__static_count_query<boundary_level, _InLevel, _Hierarchy>();
-    }
-  }
-
-  template <class _Tp, class _MappingResult, class _InLevel>
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr _Tp
-  __count_as_impl(const _MappingResult&, const _Hierarchy& __hier, const _InLevel&)
-  {
-    if constexpr (::cuda::std::is_same_v<_InLevel, boundary_level>)
-    {
-      return _Tp{1};
-    }
-    else
-    {
-      return __count_query<boundary_level, _InLevel>::template __call<_Tp>(__hier);
-    }
-  }
-
-  _CCCL_TEMPLATE(class _Tp, class _InLevel)
-  _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_Tp> _CCCL_AND __is_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API constexpr _Tp count_as(const _InLevel& __in_level) const
-  {
-    return __count_as_impl<_Tp>(__mapping_result_, __hier_, __in_level);
-  }
-
-  _CCCL_TEMPLATE(class _InLevel)
-  _CCCL_REQUIRES(__is_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API constexpr auto count(const _InLevel& __in_level) const
-  {
-    return __count_as_impl<typename _InLevel::__product_type>(__mapping_result_, __hier_, __in_level);
-  }
-
-  //! @brief Returns the group rank within the level known at compile time, or @c cuda::std::dynamic_extent.
-  _CCCL_TEMPLATE(class _InLevel)
-  _CCCL_REQUIRES(__is_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr ::cuda::std::size_t static_rank(const _InLevel&)
-  {
-    return static_count(_InLevel{}) == 1 ? 0 : ::cuda::std::dynamic_extent;
-  }
-
-  template <class _Tp, class _MappingResult, class _InLevel>
-  [[nodiscard]] _CCCL_DEVICE_API static _Tp
-  __rank_as_impl(const _MappingResult&, const _Hierarchy& __hier, const _InLevel&)
-  {
-    if constexpr (::cuda::std::is_same_v<_InLevel, boundary_level>)
-    {
-      return _Tp{0};
-    }
-    else
-    {
-      return __rank_query<boundary_level, _InLevel>::template __call<_Tp>(__hier);
-    }
-  }
-
-  _CCCL_TEMPLATE(class _Tp, class _InLevel)
-  _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_Tp> _CCCL_AND __is_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API _Tp rank_as(const _InLevel& __in_level) const
-  {
-    return __rank_as_impl<_Tp>(__mapping_result_, __hier_, __in_level);
-  }
-
-  _CCCL_TEMPLATE(class _InLevel)
-  _CCCL_REQUIRES(__is_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API auto rank(const _InLevel& __in_level) const
-  {
-    return __rank_as_impl<typename _InLevel::__product_type>(__mapping_result_, __hier_, __in_level);
-  }
 };
 
 _CCCL_TEMPLATE(class _Hierarchy)

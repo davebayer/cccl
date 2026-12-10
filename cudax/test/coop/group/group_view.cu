@@ -147,15 +147,16 @@ inline constexpr bool can_rank_parent<
   Parent,
   cuda::std::void_t<decltype(cuda::std::declval<const Group&>().rank(cuda::std::declval<const Parent&>()))>> = true;
 
-template <class Group, class Parent, class = void>
+template <class Group, class Parent, class T = unsigned, class = void>
 inline constexpr bool can_count_as_parent = false;
 
-template <class Group, class Parent>
-inline constexpr bool
-  can_count_as_parent<Group,
-                      Parent,
-                      cuda::std::void_t<decltype(cuda::std::declval<const Group&>().template count_as<unsigned>(
-                        cuda::std::declval<const Parent&>()))>> = true;
+template <class Group, class Parent, class T>
+inline constexpr bool can_count_as_parent<
+  Group,
+  Parent,
+  T,
+  cuda::std::void_t<decltype(cuda::std::declval<const Group&>().template count_as<T>(
+    cuda::std::declval<const Parent&>()))>> = true;
 
 template <class Group, class Parent, class = void>
 inline constexpr bool can_rank_as_parent = false;
@@ -212,11 +213,61 @@ __device__ void check_parent_view_queries(const Group& group, const Parent& pare
   check_invalid_parent_queries<Group, Unrelated>();
 }
 
+// The synchronizer has no token alias. The default count type has no matching count_as overload.
+template <class Hierarchy>
+struct CustomThreadGroup : cudax::coop::this_thread<Hierarchy>
+{
+  using Base = cudax::coop::this_thread<Hierarchy>;
+  using Base::Base;
+
+  struct __synchronizer_instance_type
+  {
+    __device__ static constexpr bool provides_arrive_wait()
+    {
+      return false;
+    }
+
+    __device__ void do_sync(const Hierarchy&) const {}
+    __device__ void do_sync_aligned(const Hierarchy&) const {}
+  };
+
+  __synchronizer_instance_type instance{};
+
+  __device__ const __synchronizer_instance_type& __synchronizer_instance() const
+  {
+    return instance;
+  }
+
+  __device__ unsigned long count(cuda::thread_level level) const
+  {
+    return Base::template count_as<unsigned long>(level);
+  }
+
+  template <class T>
+  __device__ cuda::std::enable_if_t<cuda::std::is_same_v<T, unsigned>, T> count_as(cuda::thread_level level) const
+  {
+    return Base::template count_as<T>(level);
+  }
+};
+
 struct ParentViewQueryKernel
 {
   template <class Config>
   __device__ void operator()(Config config) const
   {
+    const CustomThreadGroup<typename Config::hierarchy_type> custom{config};
+    const cudax::coop::group_view custom_view{custom};
+    static_assert(cuda::std::is_void_v<typename decltype(custom_view)::arrival_token>);
+    static_assert(!can_count_as_parent<decltype(custom_view), cuda::thread_level, unsigned long>);
+    static_assert(cuda::std::is_same_v<decltype(custom_view.count(cuda::gpu_thread)), unsigned long>);
+    CHECK(custom_view.count(cuda::gpu_thread) == 1);
+    CHECK(custom_view.template count_as<unsigned>(cuda::gpu_thread) == 1);
+    custom_view.sync();
+
+    const cudax::coop::virtual_group custom_child{cuda::gpu_thread, custom, cudax::coop::identity_mapping{}};
+    static_assert(cuda::std::is_void_v<typename decltype(custom_child)::arrival_token>);
+    custom_child.sync();
+
     const cudax::coop::this_block parent{config};
     const cudax::coop::group_view parent_view{parent};
     const cudax::coop::virtual_group group{cuda::warp, parent, cudax::coop::group_by{cuda::std::cw<2>}};

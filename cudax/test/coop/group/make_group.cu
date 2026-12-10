@@ -21,12 +21,17 @@
 
 #include <testing.cuh>
 
-template <template <class...> class GroupTempl, class... Args>
+template <template <class...> class GroupTempl, bool IsView = false, class... Args>
 __device__ void test_make_group(Args&&... args)
 {
-  auto group = cudax::coop::make_group<GroupTempl>(cuda::std::forward<Args>(args)...);
+  auto group  = cudax::coop::make_group<GroupTempl>(cuda::std::forward<Args>(args)...);
+  using Group = decltype(group);
 
-  static_assert(cuda::std::is_same_v<decltype(GroupTempl{cuda::std::forward<Args>(args)...}), decltype(group)>);
+  static_assert(cuda::std::is_same_v<decltype(GroupTempl{cuda::std::forward<Args>(args)...}), Group>);
+  static_assert(cuda::std::is_copy_constructible_v<Group> == IsView);
+  static_assert(cuda::std::is_move_constructible_v<Group> == IsView);
+  static_assert(cuda::std::is_copy_assignable_v<Group> == IsView);
+  static_assert(cuda::std::is_move_assignable_v<Group> == IsView);
 
   group.sync(cudax::coop::aligned);
 }
@@ -89,7 +94,7 @@ struct TestKernel
       cuda::gpu_thread, cudax::coop::this_warp{config}, cudax::coop::group_by{cuda::std::cw<4>});
 
     // Test group view.
-    test_make_group<cudax::coop::group_view>(cuda::gpu_thread, cudax::coop::this_warp{config});
+    test_make_group<cudax::coop::group_view, true>(cuda::gpu_thread, cudax::coop::this_warp{config});
 
     // Test non-exhaustive generic group.
     test_make_group_non_exhaustive<cudax::coop::generic_group, false>(
