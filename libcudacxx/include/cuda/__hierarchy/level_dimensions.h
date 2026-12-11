@@ -67,7 +67,7 @@ struct __dimensions_handler
   [[nodiscard]] _CCCL_API static constexpr auto __translate(const _Dims& __dims) noexcept
   {
     return ::cuda::std::extents<dimensions_index_type, ::cuda::std::dynamic_extent, 1, 1>(
-      static_cast<unsigned>(__dims));
+      static_cast<dimensions_index_type>(__dims));
   }
 };
 

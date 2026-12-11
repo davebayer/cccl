@@ -33,6 +33,7 @@
 #  include <cuda/std/__concepts/concept_macros.h>
 #  include <cuda/std/__cstddef/types.h>
 #  include <cuda/std/__type_traits/is_integer.h>
+#  include <cuda/std/cstdint>
 
 #  ifdef _CUDAX_ENABLE_GROUP_FEATURES_IN_LIBCUDACXX
 #    include <cuda/experimental/coop/__group/concepts.cuh>
@@ -80,7 +81,8 @@ struct hierarchy_level_base
 
   _CCCL_TEMPLATE(class _InLevel, class _Hierarchy)
   _CCCL_REQUIRES(__is_hierarchy_level_v<_InLevel> _CCCL_AND __is_or_has_hierarchy_member_v<_Hierarchy>)
-  [[nodiscard]] _CCCL_API static constexpr auto static_dims(const _InLevel& __level, const _Hierarchy& __hier) noexcept
+  [[nodiscard]] _CCCL_API static constexpr hierarchy_query_result<::cuda::std::size_t>
+  static_dims(const _InLevel& __level, const _Hierarchy& __hier) noexcept
   {
     return __static_dims_impl(__level, ::cuda::__unpack_hierarchy_if_needed(__hier));
   }
@@ -95,7 +97,8 @@ struct hierarchy_level_base
 
   _CCCL_TEMPLATE(class _InLevel, class _Hierarchy)
   _CCCL_REQUIRES(__is_hierarchy_level_v<_InLevel> _CCCL_AND __is_or_has_hierarchy_member_v<_Hierarchy>)
-  [[nodiscard]] _CCCL_API static constexpr auto static_count(const _InLevel&, const _Hierarchy& __hier) noexcept
+  [[nodiscard]] _CCCL_API static constexpr ::cuda::std::size_t
+  static_count(const _InLevel&, const _Hierarchy& __hier) noexcept
   {
     return ::cuda::__static_count_query<_Level, _InLevel, decltype(::cuda::__unpack_hierarchy_if_needed(__hier))>();
   }
@@ -129,7 +132,8 @@ struct hierarchy_level_base
   _CCCL_TEMPLATE(class _Tp, class _InLevel, class _Hierarchy)
   _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_Tp> _CCCL_AND __is_hierarchy_level_v<_InLevel> _CCCL_AND
                    __is_or_has_hierarchy_member_v<_Hierarchy>)
-  [[nodiscard]] _CCCL_API static constexpr auto dims_as(const _InLevel& __level, const _Hierarchy& __hier) noexcept
+  [[nodiscard]] _CCCL_API static constexpr hierarchy_query_result<_Tp>
+  dims_as(const _InLevel& __level, const _Hierarchy& __hier) noexcept
   {
     return __dims_as_impl<_Tp>(__level, ::cuda::__unpack_hierarchy_if_needed(__hier));
   }
@@ -145,7 +149,7 @@ struct hierarchy_level_base
   _CCCL_TEMPLATE(class _Tp, class _InLevel, class _Hierarchy)
   _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_Tp> _CCCL_AND __is_hierarchy_level_v<_InLevel> _CCCL_AND
                    __is_or_has_hierarchy_member_v<_Hierarchy>)
-  [[nodiscard]] _CCCL_API static constexpr auto count_as(const _InLevel&, const _Hierarchy& __hier) noexcept
+  [[nodiscard]] _CCCL_API static constexpr _Tp count_as(const _InLevel&, const _Hierarchy& __hier) noexcept
   {
     return __count_query<_Level, _InLevel>::template __call<_Tp>(::cuda::__unpack_hierarchy_if_needed(__hier));
   }
@@ -154,7 +158,8 @@ struct hierarchy_level_base
   _CCCL_TEMPLATE(class _Tp, class _InLevel, class _Hierarchy)
   _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_Tp> _CCCL_AND __is_hierarchy_level_v<_InLevel> _CCCL_AND
                    __is_or_has_hierarchy_member_v<_Hierarchy>)
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr auto index_as(const _InLevel&, const _Hierarchy& __hier) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static constexpr hierarchy_query_result<_Tp>
+  index_as(const _InLevel&, const _Hierarchy& __hier) noexcept
   {
     return __index_query<_Level, _InLevel>::template __call<_Tp>(::cuda::__unpack_hierarchy_if_needed(__hier));
   }
@@ -162,7 +167,7 @@ struct hierarchy_level_base
   _CCCL_TEMPLATE(class _Tp, class _InLevel, class _Hierarchy)
   _CCCL_REQUIRES(::cuda::std::__cccl_is_integer_v<_Tp> _CCCL_AND __is_hierarchy_level_v<_InLevel> _CCCL_AND
                    __is_or_has_hierarchy_member_v<_Hierarchy>)
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr auto rank_as(const _InLevel&, const _Hierarchy& __hier) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static constexpr _Tp rank_as(const _InLevel&, const _Hierarchy& __hier) noexcept
   {
     return __rank_query<_Level, _InLevel>::template __call<_Tp>(::cuda::__unpack_hierarchy_if_needed(__hier));
   }
@@ -221,13 +226,15 @@ private:
 
   _CCCL_EXEC_CHECK_DISABLE
   template <class _Tp, class... _Args>
-  [[nodiscard]] _CCCL_API static constexpr auto __dims_as_impl(const _Args&... __args) noexcept
+  [[nodiscard]] _CCCL_API static constexpr hierarchy_query_result<_Tp> __dims_as_impl(const _Args&... __args) noexcept
   {
     auto __exts = _Level::template extents_as<_Tp>(__args...);
     using _Exts = decltype(__exts);
 
+    constexpr auto __rank = _Exts::rank();
     hierarchy_query_result<_Tp> __ret{1, 1, 1};
-    for (::cuda::std::size_t __i = 0; __i < _Exts::rank(); ++__i)
+    _CCCL_PRAGMA_UNROLL_FULL()
+    for (::cuda::std::size_t __i = 0; __i < __rank; ++__i)
     {
       __ret[__i] = __exts.extent(__i);
     }
@@ -235,12 +242,15 @@ private:
   }
 
   template <class... _Args>
-  [[nodiscard]] _CCCL_API static constexpr auto __static_dims_impl(const _Args&... __args) noexcept
+  [[nodiscard]] _CCCL_API static constexpr hierarchy_query_result<::cuda::std::size_t>
+  __static_dims_impl(const _Args&... __args) noexcept
   {
     using _Exts = decltype(_Level::extents(__args...));
 
+    constexpr auto __rank = _Exts::rank();
     hierarchy_query_result<::cuda::std::size_t> __ret{1, 1, 1};
-    for (::cuda::std::size_t __i = 0; __i < _Exts::rank(); ++__i)
+    _CCCL_PRAGMA_UNROLL_FULL()
+    for (::cuda::std::size_t __i = 0; __i < __rank; ++__i)
     {
       __ret[__i] = _Exts::static_extent(__i);
     }

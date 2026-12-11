@@ -163,6 +163,7 @@ workflows:
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: 'gcc', codegen_target: ['atomics-ptx', 'atomics-sass', 'cmath-ptx', 'simd-ptx', 'simd-sass'], sm: [80, 90, 100, 120]}
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: 'gcc', codegen_target: ['atomics-ptx', 'atomics-sass', 'cmath-ptx'], sm: 75}
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: 'gcc', codegen_target: 'simd-sass', sm: [103, '120f']}
+    - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: 'gcc', codegen_target: 'hierarchy-sass', sm: [80, 90, 100, 120]}
     # cudax random engine SASS checks.
     - {jobs: ['random_sass'], project: 'cudax', std: 'max', ctk: '12.X', cxx: 'gcc14', sm: [80, 90, 100, 120]}
     - {jobs: ['random_sass'], project: 'cudax', std: 'max', ctk: '13.0', cxx: 'gcc15', sm: [80, 90, 100, 120]}
@@ -385,6 +386,7 @@ workflows:
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: ['gcc', 'clang'], codegen_target: ['atomics-ptx', 'atomics-sass', 'cmath-ptx', 'simd-ptx', 'simd-sass'], sm: [80, 90, 100, 120]}
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: ['gcc', 'clang'], codegen_target: ['atomics-ptx', 'atomics-sass', 'cmath-ptx'], sm: 75}
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: ['gcc', 'clang'], codegen_target: 'simd-sass', sm: [103, '120f']}
+    - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: 'gcc', codegen_target: 'hierarchy-sass', sm: [80, 90, 100, 120]}
     # cudax random engine SASS checks.
     - {jobs: ['random_sass'], project: 'cudax', std: 'max', ctk: '12.X', cxx: ['gcc14', 'clang19'], sm: [80, 90, 100, 120]}
     - {jobs: ['random_sass'], project: 'cudax', std: 'max', ctk: '13.0', cxx: ['gcc15', 'clang20'], sm: [80, 90, 100, 120]}
@@ -551,6 +553,7 @@ workflows:
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: ['gcc', 'clang21'], codegen_target: ['atomics-ptx', 'atomics-sass', 'cmath-ptx', 'simd-ptx', 'simd-sass'], sm: [80, 90, 100, 120]}
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: ['gcc', 'clang21'], codegen_target: ['atomics-ptx', 'atomics-sass', 'cmath-ptx'], sm: 75}
     - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: ['gcc', 'clang21'], codegen_target: 'simd-sass', sm: [103, '120f']}
+    - {jobs: ['codegen_filecheck'], project: 'libcudacxx', std: 'max', cxx: 'gcc', codegen_target: 'hierarchy-sass', sm: [80, 90, 100, 120]}
     # cudax random engine SASS checks.
     - {jobs: ['random_sass'], project: 'cudax', std: 'max', ctk: '12.X', cxx: ['gcc14', 'clang19'], sm: [80, 90, 100, 120]}
     - {jobs: ['random_sass'], project: 'cudax', std: 'max', ctk: '13.0', cxx: ['gcc15', 'clang20'], sm: [80, 90, 100, 120]}
@@ -908,6 +911,7 @@ codegen_targets:
   atomics-ptx: { name: 'Atomics PTX', cmake_target: 'libcudacxx.test.atomics.ptx' }
   atomics-sass: { name: 'Atomics SASS', cmake_target: 'libcudacxx.test.atomics.sass', runner_size: 'cpu32' }
   cmath-ptx: { name: 'cmath PTX', cmake_target: 'libcudacxx.test.cmath.ptx' }
+  hierarchy-sass: { name: 'Hierarchy SASS', cmake_target: 'libcudacxx.test.hierarchy.sass' }
   simd-ptx: { name: 'SIMD PTX', cmake_target: 'libcudacxx.test.simd.ptx' }
   simd-sass: { name: 'SIMD SASS', cmake_target: 'libcudacxx.test.simd.sass' }
 

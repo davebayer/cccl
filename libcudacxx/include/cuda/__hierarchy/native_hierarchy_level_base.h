@@ -83,7 +83,8 @@ struct _CCCL_DECLSPEC_EMPTY_BASES __native_hierarchy_level_base : hierarchy_leve
 
   _CCCL_TEMPLATE(class _InLevel)
   _CCCL_REQUIRES(__is_native_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr auto static_dims(const _InLevel& __level) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static constexpr hierarchy_query_result<::cuda::std::size_t>
+  static_dims(const _InLevel& __level) noexcept
   {
     return __base_type::__static_dims_impl(__level);
   }
@@ -97,7 +98,7 @@ struct _CCCL_DECLSPEC_EMPTY_BASES __native_hierarchy_level_base : hierarchy_leve
 
   _CCCL_TEMPLATE(class _InLevel)
   _CCCL_REQUIRES(__is_native_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static constexpr auto static_count(const _InLevel& __level) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static constexpr ::cuda::std::size_t static_count(const _InLevel& __level) noexcept
   {
     return ::cuda::__static_count_query_native<_Level, _InLevel>();
   }
@@ -125,7 +126,7 @@ struct _CCCL_DECLSPEC_EMPTY_BASES __native_hierarchy_level_base : hierarchy_leve
 
   _CCCL_TEMPLATE(class _Tp, class _InLevel)
   _CCCL_REQUIRES(__is_native_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static auto dims_as(const _InLevel& __level) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static hierarchy_query_result<_Tp> dims_as(const _InLevel& __level) noexcept
   {
     return __base_type::template __dims_as_impl<_Tp>(__level);
   }
@@ -139,14 +140,14 @@ struct _CCCL_DECLSPEC_EMPTY_BASES __native_hierarchy_level_base : hierarchy_leve
 
   _CCCL_TEMPLATE(class _Tp, class _InLevel)
   _CCCL_REQUIRES(__is_native_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static auto count_as(const _InLevel&) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static _Tp count_as(const _InLevel&) noexcept
   {
     return __count_query_native<_Level, _InLevel>::template __call<_Tp>();
   }
 
   _CCCL_TEMPLATE(class _Tp, class _InLevel)
   _CCCL_REQUIRES(__is_native_hierarchy_level_v<_InLevel>)
-  [[nodiscard]] _CCCL_DEVICE_API static auto index_as(const _InLevel&) noexcept
+  [[nodiscard]] _CCCL_DEVICE_API static hierarchy_query_result<_Tp> index_as(const _InLevel&) noexcept
   {
     return __index_query_native<_Level, _InLevel>::template __call<_Tp>();
   }

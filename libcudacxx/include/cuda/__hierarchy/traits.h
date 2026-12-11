@@ -24,10 +24,13 @@
 #if _CCCL_HAS_CTK()
 
 #  include <cuda/__fwd/hierarchy.h>
+#  include <cuda/std/__type_traits/conditional.h>
 #  include <cuda/std/__type_traits/is_same.h>
 #  include <cuda/std/__type_traits/remove_cvref.h>
 #  include <cuda/std/__type_traits/type_list.h>
 #  include <cuda/std/__type_traits/void_t.h>
+
+#  include <nv/target>
 
 #  include <cuda/std/__cccl/prologue.h>
 
@@ -66,6 +69,38 @@ inline constexpr bool __is_natively_reachable_hierarchy_level_v<
 template <class _LevelDesc>
 using __level_type_of _CCCL_NODEBUG = typename _LevelDesc::level_type;
 
+template <class _Hierarchy>
+inline constexpr bool __has_only_native_hierarchy_levels_v = false;
+template <class _Unit, class... _Descs>
+inline constexpr bool __has_only_native_hierarchy_levels_v<hierarchy<_Unit, _Descs...>> =
+  __is_native_hierarchy_level_v<_Unit> && (__is_native_hierarchy_level_v<__level_type_of<_Descs>> && ...);
+
+#  if _CCCL_CUDA_COMPILATION()
+// Rank and index locate the executing thread. Select launch bounds at the call site for single-pass compilers.
+template <class _Query>
+struct __dispatch_hierarchy_query
+{
+  template <class _Tp, class _Hierarchy>
+  _CCCL_DEVICE_API static auto __call(const _Hierarchy& __hier) noexcept
+  {
+    NV_IF_ELSE_TARGET(NV_IS_DEVICE,
+                      (return _Query::template __call<_Tp, __has_only_native_hierarchy_levels_v<_Hierarchy>>(__hier);),
+                      (return _Query::template __call<_Tp, false>(__hier);))
+  }
+};
+#  endif // _CCCL_CUDA_COMPILATION()
+
+template <class _Tp>
+using __hierarchy_promote_t _CCCL_NODEBUG =
+  ::cuda::std::conditional_t<(sizeof(_Tp) < sizeof(dimensions_index_type)), dimensions_index_type, _Tp>;
+
+// Native warp, block and cluster sizes (and hence indices) fit in 32 bits.
+template <class _Tp, class _Level, bool _NativeBounds = true>
+using __hierarchy_query_arithmetic_t _CCCL_NODEBUG = ::cuda::std::conditional_t<
+  _NativeBounds && (!::cuda::std::is_same_v<_Level, grid_level> || sizeof(_Tp) <= sizeof(dimensions_index_type)),
+  dimensions_index_type,
+  __hierarchy_promote_t<_Tp>>;
+
 // __has_bottom_unit_or_level_v
 
 template <class _QueryLevel, class _Hierarchy>
@@ -73,6 +108,10 @@ inline constexpr bool __has_bottom_unit_or_level_v =
   // NOLINTNEXTLINE(readability-redundant-typename): Clang 22 misidentifies required dependent types.
   ::cuda::std::is_same_v<_QueryLevel, typename _Hierarchy::bottom_unit_type>
   || _Hierarchy::template has_level<_QueryLevel>();
+
+template <class _Unit, class _Level, class _Hierarchy>
+inline constexpr bool __has_hierarchy_levels_v =
+  __has_bottom_unit_or_level_v<_Unit, _Hierarchy> && _Hierarchy::template has_level<_Level>();
 
 // __next_hierarchy_level
 

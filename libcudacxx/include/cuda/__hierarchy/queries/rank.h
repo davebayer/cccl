@@ -29,6 +29,8 @@
 #  include <cuda/__hierarchy/queries/index.h>
 #  include <cuda/__hierarchy/traits.h>
 #  include <cuda/std/__cstddef/types.h>
+#  include <cuda/std/__type_traits/conditional.h>
+#  include <cuda/std/cstdint>
 
 #  if _CCCL_CUDA_COMPILATION()
 #    include <cuda/__ptx/instructions/get_sreg.h> // IWYU pragma: keep
@@ -49,6 +51,95 @@ _CCCL_DIAG_SUPPRESS_GCC("-Wattributes")
 _CCCL_DIAG_SUPPRESS_CLANG("-Wignored-attributes")
 #    endif // _CCCL_CUDA_COMPILER(NVCC, <, 13, 0)
 
+template <class _Index, bool _GridOfBlocksOrClusters, class _Exts, class _Coord>
+[[nodiscard]] _CCCL_DEVICE_API
+_Index __hierarchy_linear_rank(const _Exts& __exts, const hierarchy_query_result<_Coord>& __idx, _Index __rank) noexcept
+{
+  if constexpr (_GridOfBlocksOrClusters && _Exts::rank() == 3)
+  {
+    using ::cuda::std::uint32_t;
+
+    // The rank in the yz plane fits in 32 bits even at the maximum grid dimensions.
+    const auto __x_extent = static_cast<uint32_t>(__exts.extent(0));
+    const auto __yz =
+      (static_cast<uint32_t>(__idx.z) * static_cast<uint32_t>(__exts.extent(1))) + static_cast<uint32_t>(__idx.y);
+    return (static_cast<_Index>(__yz) * __x_extent) + __idx.x;
+  }
+  else
+  {
+    constexpr auto __ndims = _Exts::rank();
+    _CCCL_PRAGMA_UNROLL_FULL()
+    for (::cuda::std::size_t __i = 0; __i < __ndims; ++__i)
+    {
+      __rank = (__rank * __exts.extent(__ndims - __i - 1)) + __idx[__ndims - __i - 1];
+    }
+    return __rank;
+  }
+}
+
+template <class _Unit, class _Level>
+struct __rank_query_impl;
+
+template <class _Unit, class _Level, bool _Native>
+struct __rank_query_sources
+{
+  template <template <class, class> class _NativeQuery, template <class, class> class _DescriptorQuery>
+  using __select _CCCL_NODEBUG =
+    ::cuda::std::conditional_t<_Native, _NativeQuery<_Unit, _Level>, _DescriptorQuery<_Unit, _Level>>;
+  using __rank _CCCL_NODEBUG    = __select<__rank_query_native, __rank_query_impl>;
+  using __index _CCCL_NODEBUG   = __select<__index_query_native, __index_query_impl>;
+  using __extents _CCCL_NODEBUG = __select<__extents_query_native, __extents_query>;
+  using __count _CCCL_NODEBUG   = __select<__count_query_native, __count_query>;
+};
+
+// A descriptor rank or index inherits the bounds selected for its enclosing query.
+template <class _Tp, bool _NativeBounds, class _Query, class... _Hierarchy>
+[[nodiscard]] _CCCL_DEVICE_API auto __rank_subquery(const _Hierarchy&... __hier) noexcept
+{
+  if constexpr (sizeof...(_Hierarchy) == 0)
+  {
+    return _Query::template __call<_Tp>();
+  }
+  else
+  {
+    return _Query::template __call<_Tp, _NativeBounds>(__hier...);
+  }
+}
+
+template <class _Tp, class _Unit, class _NextLevel, class _Level, bool _NativeBounds, class... _Hierarchy>
+[[nodiscard]] _CCCL_DEVICE_API _Tp __rank_query_generic(const _Hierarchy&... __hier) noexcept
+{
+  using ::cuda::std::uint32_t;
+  constexpr bool __native   = sizeof...(_Hierarchy) == 0;
+  constexpr bool __adjacent = ::cuda::std::is_same_v<_Level, _NextLevel>;
+  using _Index              = __hierarchy_query_arithmetic_t<_Tp, _Level, _NativeBounds>;
+  using _Inner              = __rank_query_sources<_Unit, _NextLevel, __native>;
+  using _Outer              = __rank_query_sources<_NextLevel, _Level, __native>;
+
+  if constexpr (!__adjacent && sizeof(_Index) > sizeof(uint32_t))
+  {
+    // Compute the inner rank and count at their own width before composing the wide rank.
+    using _Local       = __hierarchy_query_arithmetic_t<_Index, _NextLevel, _NativeBounds>;
+    const auto __rank  = ::cuda::__rank_subquery<_Local, _NativeBounds, typename _Inner::__rank>(__hier...);
+    const auto __count = _Inner::__count::template __call<_Local>(__hier...);
+    const auto __outer = ::cuda::__rank_subquery<_Index, _NativeBounds, typename _Outer::__rank>(__hier...);
+    return static_cast<_Tp>((__outer * __count) + __rank);
+  }
+  else
+  {
+    using _Coord      = ::cuda::std::conditional_t<__native, uint32_t, _Index>;
+    const auto __exts = _Inner::__extents::template __call<_Coord>(__hier...);
+    const auto __idx  = ::cuda::__rank_subquery<_Coord, _NativeBounds, typename _Inner::__index>(__hier...);
+    _Index __outer    = 0;
+    if constexpr (!__adjacent)
+    {
+      __outer = ::cuda::__rank_subquery<_Index, _NativeBounds, typename _Outer::__rank>(__hier...);
+    }
+    constexpr bool __grid = __adjacent && _NativeBounds && ::cuda::std::is_same_v<_Level, grid_level>;
+    return static_cast<_Tp>(::cuda::__hierarchy_linear_rank<_Index, __grid>(__exts, __idx, __outer));
+  }
+}
+
 // native hierarchy queries
 
 template <class _Unit, class _Level>
@@ -58,27 +149,7 @@ struct __rank_query_native
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call() noexcept
   {
     using _NextLevel = typename _Unit::__next_native_level;
-
-    const auto __curr_exts = __extents_query_native<_Unit, _NextLevel>::template __call<_Tp>();
-    const auto __curr_idx  = __index_query_native<_Unit, _NextLevel>::template __call<_Tp>();
-
-    _Tp __ret = 0;
-    if constexpr (!::cuda::std::is_same_v<_Level, _NextLevel>)
-    {
-      __ret = __rank_query_native<_NextLevel, _Level>::template __call<_Tp>()
-            * __count_query_native<_Unit, _NextLevel>::template __call<_Tp>();
-    }
-
-    for (::cuda::std::size_t __i = __curr_exts.rank(); __i > 0; --__i)
-    {
-      _Tp __inc = __curr_idx[__i - 1];
-      for (::cuda::std::size_t __j = __i - 1; __j > 0; --__j)
-      {
-        __inc *= __curr_exts.extent(__j - 1);
-      }
-      __ret += __inc;
-    }
-    return __ret;
+    return ::cuda::__rank_query_generic<_Tp, _Unit, _NextLevel, _Level, true>();
   }
 };
 
@@ -98,9 +169,7 @@ struct __rank_query_native<block_level, cluster_level>
   template <class _Tp>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call() noexcept
   {
-    unsigned __rank = 0; // NOLINT(misc-const-correctness)
-    NV_IF_TARGET(NV_PROVIDES_SM_90, (__rank = ::__clusterRelativeBlockRank();))
-    return static_cast<_Tp>(__rank);
+    return static_cast<_Tp>(::cuda::__hierarchy_cluster_block_rank());
   }
 };
 
@@ -110,109 +179,108 @@ struct __rank_query_native<block_level, grid_level>
   template <class _Tp>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call() noexcept
   {
-    return static_cast<_Tp>((((static_cast<_Tp>(blockIdx.z) * gridDim.y) + blockIdx.y) * gridDim.x) + blockIdx.x);
+    using _Index         = __hierarchy_query_arithmetic_t<_Tp, grid_level>;
+    const ::uint3 __dims = gridDim;
+    const auto __yz      = (blockIdx.z * __dims.y) + blockIdx.y;
+    return static_cast<_Tp>((static_cast<_Index>(__yz) * __dims.x) + blockIdx.x);
   }
 };
 
 // hierarchy queries
 
-template <class _Tp, class _Unit, class _NextLevel, class _Level, class _Hierarchy>
-[[nodiscard]] _CCCL_DEVICE_API _Tp __rank_query_generic(const _Hierarchy& __hier) noexcept
-{
-  const auto __curr_exts = __extents_query<_Unit, _NextLevel>::template __call<_Tp>(__hier);
-  const auto __curr_idx  = __index_query<_Unit, _NextLevel>::template __call<_Tp>(__hier);
-
-  _Tp __ret = 0;
-  if constexpr (!::cuda::std::is_same_v<_Level, _NextLevel>)
-  {
-    __ret = __rank_query<_NextLevel, _Level>::template __call<_Tp>(__hier)
-          * __count_query<_Unit, _NextLevel>::template __call<_Tp>(__hier);
-  }
-
-  for (::cuda::std::size_t __i = __curr_exts.rank(); __i > 0; --__i)
-  {
-    _Tp __inc = __curr_idx[__i - 1];
-    for (::cuda::std::size_t __j = __i - 1; __j > 0; --__j)
-    {
-      __inc *= __curr_exts.extent(__j - 1);
-    }
-    __ret += __inc;
-  }
-  return __ret;
-}
-
 template <class _Unit, class _Level>
-struct __rank_query
+struct __rank_query_impl
 {
-  template <class _Tp, class _Hierarchy>
+  template <class _Tp, bool _NativeBounds, class _Hierarchy>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy& __hier) noexcept
   {
     using _NextLevel = __next_hierarchy_level_t<_Unit, _Hierarchy>;
-    return ::cuda::__rank_query_generic<_Tp, _Unit, _NextLevel, _Level>(__hier);
+    return ::cuda::__rank_query_generic<_Tp, _Unit, _NextLevel, _Level, _NativeBounds>(__hier);
   }
 };
 
 template <>
-struct __rank_query<thread_level, warp_level>
+struct __rank_query_impl<thread_level, warp_level>
 {
-  template <class _Tp, class _Hierarchy>
+  template <class _Tp, bool _NativeBounds, class _Hierarchy>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy& __hier) noexcept
   {
-    using _BlockExts _CCCL_NODEBUG =
-      decltype(__extents_query<thread_level, block_level>::template __call<::cuda::std::size_t>(__hier));
-
-    // When we have only 1D block, we can avoid using inline PTX for %laneid special register read and we can just
-    // return 5 least significant bits of threadIdx.x
-    if constexpr (_BlockExts::static_extent(1) == 1 && _BlockExts::static_extent(2) == 1)
-    {
-      return static_cast<_Tp>(threadIdx.x & 0x1f);
-    }
-    else
-    {
-      return __rank_query_native<thread_level, warp_level>::template __call<_Tp>();
-    }
+    return __index_query_impl<thread_level, warp_level>::template __call<_Tp, _NativeBounds>(__hier).x;
   }
 };
 
 template <class _Level>
-struct __rank_query<warp_level, _Level>
+struct __rank_query_impl<warp_level, _Level>
 {
-  template <class _Tp, class _Hierarchy>
+  template <class _Tp, bool _NativeBounds, class _Hierarchy>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy& __hier) noexcept
   {
-    return ::cuda::__rank_query_generic<_Tp, warp_level, block_level, _Level>(__hier);
+    if constexpr (_NativeBounds && !::cuda::std::is_same_v<_Level, block_level>)
+    {
+      using _Index         = __hierarchy_query_arithmetic_t<_Tp, _Level>;
+      const auto __exts    = ::cuda::__hierarchy_warp_block_extents(__hier);
+      const auto __threads = ::cuda::__hierarchy_extents_product<::cuda::std::uint32_t>(__exts);
+      const auto __warps   = ::cuda::__hierarchy_warps_per_block(__threads);
+      const auto __warp =
+        __index_query_impl<warp_level, block_level>::template __call<::cuda::std::uint32_t, _NativeBounds>(__hier).x;
+      const auto __block = __rank_query_impl<block_level, _Level>::template __call<_Index, _NativeBounds>(__hier);
+      return static_cast<_Tp>((__block * __warps) + __warp);
+    }
+    else
+    {
+      return ::cuda::__rank_query_generic<_Tp, warp_level, block_level, _Level, _NativeBounds>(__hier);
+    }
   }
 };
 
 template <>
-struct __rank_query<block_level, cluster_level>
+struct __rank_query_impl<block_level, cluster_level>
 {
-  template <class _Tp, class _Hierarchy>
+  template <class _Tp, bool _NativeBounds, class _Hierarchy>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy&) noexcept
   {
+    if constexpr (_NativeBounds && __has_hierarchy_levels_v<block_level, cluster_level, _Hierarchy>)
+    {
+      if constexpr (::cuda::__static_count_query<block_level, cluster_level, _Hierarchy>() == 1)
+      {
+        return 0;
+      }
+    }
     return __rank_query_native<block_level, cluster_level>::template __call<_Tp>();
   }
 };
 
 template <>
-struct __rank_query<block_level, grid_level>
+struct __rank_query_impl<block_level, grid_level>
 {
-  template <class _Tp, class _Hierarchy>
-  [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy&) noexcept
+  template <class _Tp, bool _NativeBounds, class _Hierarchy>
+  [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy& __hier) noexcept
   {
+    if constexpr (_NativeBounds && __has_hierarchy_levels_v<block_level, grid_level, _Hierarchy>)
+    {
+      using _Exts = decltype(__extents_query<block_level, grid_level>::template __call<::cuda::std::size_t>(__hier));
+      if constexpr (_Exts::rank_dynamic() < _Exts::rank())
+      {
+        return ::cuda::__rank_query_generic<_Tp, block_level, grid_level, grid_level, _NativeBounds>(__hier);
+      }
+    }
     return __rank_query_native<block_level, grid_level>::template __call<_Tp>();
   }
 };
 
 template <>
-struct __rank_query<cluster_level, grid_level>
+struct __rank_query_impl<cluster_level, grid_level>
 {
-  template <class _Tp, class _Hierarchy>
+  template <class _Tp, bool _NativeBounds, class _Hierarchy>
   [[nodiscard]] _CCCL_DEVICE_API static _Tp __call(const _Hierarchy& __hier) noexcept
   {
-    return ::cuda::__rank_query_generic<_Tp, cluster_level, grid_level, grid_level>(__hier);
+    return ::cuda::__rank_query_generic<_Tp, cluster_level, grid_level, grid_level, _NativeBounds>(__hier);
   }
 };
+
+template <class _Unit, class _Level>
+struct __rank_query : __dispatch_hierarchy_query<__rank_query_impl<_Unit, _Level>>
+{};
 
 _CCCL_DIAG_POP
 #  endif // _CCCL_CUDA_COMPILATION()
