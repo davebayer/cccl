@@ -10,11 +10,12 @@ CCCL Cooperative Groups
   synchronizer/index
   this_group
   coalesced_group
+  comm_group
   generic_group
   virtual_group
   group_view
 
-CCCL Cooperative Groups are available through the ``<cuda/experimental/coop/group>`` header.
+CCCL Cooperative Groups are available through the ``<cuda/experimental/coop/group>`` header. Include ``<cuda/experimental/coop/nccl>`` for the optional NCCL group.
 
 
 Introduction

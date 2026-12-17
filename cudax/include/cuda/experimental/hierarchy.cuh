@@ -25,7 +25,10 @@
 #include <cuda/hierarchy>
 
 #include <cuda/experimental/__hierarchy/fwd.cuh>
-#include <cuda/experimental/__hierarchy/implicit_hierarchy.cuh>
+#include <cuda/experimental/__hierarchy/node_level.cuh>
+#if _CCCL_CUDA_COMPILATION()
+#  include <cuda/experimental/__hierarchy/implicit_hierarchy.cuh>
+#endif // _CCCL_CUDA_COMPILATION()
 // IWYU pragma: end_exports
 
 #endif // _CUDAX_HIERARCHY
